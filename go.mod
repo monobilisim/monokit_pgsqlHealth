@@ -4,7 +4,7 @@ go 1.25.5
 
 require (
 	github.com/jackc/pgx/v5 v5.10.0
-	github.com/monobilisim/monokit_lib v0.0.0-20260805120940-8ef08a8da765
+	github.com/monobilisim/monokit_lib v0.0.0-20261130003132-cd3d58ccff28
 	github.com/rs/zerolog v1.35.1
 	gopkg.in/yaml.v3 v3.0.1
 )

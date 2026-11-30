@@ -49,6 +49,14 @@ func CheckLongRunningQueries(logger zerolog.Logger) {
 		}
 	}
 
+	lib.ReportCheck(lib.Check{
+		Section:  "Activity",
+		Name:     "Long-running queries",
+		OK:       len(longRunningActivities) == 0,
+		Value:    fmt.Sprintf("%d", len(longRunningActivities)),
+		Expected: fmt.Sprintf("none over %ds", lib.DBConfig.PostgreSQL.LongQuery.Duration),
+	})
+
 	if len(longRunningActivities) > 0 {
 		alarmMessage := fmt.Sprintf("[%s] - %s - PostgreSQL has %d query(ies) running longer than %d seconds:\n\n%s", pluginName, lib.GlobalConfig.Hostname, len(longRunningActivities), lib.DBConfig.PostgreSQL.LongQuery.Duration, activityTable(longRunningActivities))
 
@@ -107,6 +115,7 @@ func CheckConnectionPercent(logger zerolog.Logger) {
 	var maxConnections int
 	if err := Connection.QueryRow(context.Background(), "SELECT setting::int FROM pg_settings WHERE name = 'max_connections'").Scan(&maxConnections); err != nil {
 		logger.Error().Err(err).Msg("Failed to query max_connections")
+		lib.ReportCheck(lib.Check{Section: "Activity", Name: "Connections", OK: false, Value: err.Error()})
 		return
 	}
 	if maxConnections <= 0 {
@@ -137,6 +146,7 @@ func fetchActivity(logger zerolog.Logger) *activityReport {
 	rows, err := Connection.Query(context.Background(), activityQuery)
 	if err != nil {
 		logger.Error().Err(err).Msg("Failed to query pg_stat_activity")
+		lib.ReportCheck(lib.Check{Section: "Activity", Name: "pg_stat_activity", OK: false, Value: err.Error()})
 		return nil
 	}
 	defer rows.Close()
@@ -218,6 +228,19 @@ func ToDuration(i pgtype.Interval) time.Duration {
 // the given module, and the recovery alarm when it drops back below. details,
 // when set, is appended to the down alarm.
 func checkThreshold(activityCount int, activityThreshold int, thresholdThing string, details string, logger zerolog.Logger) {
+	labels := map[string]string{"Process": "Processes", "ActiveQuery": "Active queries", "Connection": "Connections"}
+	label, ok := labels[thresholdThing]
+	if !ok {
+		label = thresholdThing
+	}
+	lib.ReportCheck(lib.Check{
+		Section:  "Activity",
+		Name:     label,
+		OK:       activityCount <= activityThreshold,
+		Value:    fmt.Sprintf("%d", activityCount),
+		Expected: fmt.Sprintf("≤ %d", activityThreshold),
+	})
+
 	// Down alarm if process count is above threshold
 	if activityCount > activityThreshold {
 		alarmMessage := fmt.Sprintf("[%s] - %s - PostgreSQL %s count has been more than the set limit %d, (%d)", pluginName, lib.GlobalConfig.Hostname, thresholdThing, activityThreshold, activityCount)

@@ -30,6 +30,12 @@ func CheckConsulService(logger zerolog.Logger) {
 	activeOut, _ := exec.Command("systemctl", "is-active", "consul.service").Output()
 	active := strings.TrimSpace(string(activeOut)) == "active"
 
+	serviceState := strings.TrimSpace(string(activeOut))
+	if !installed {
+		serviceState = "not installed"
+	}
+	lib.ReportCheck(lib.Check{Section: "Consul", Name: "consul.service", OK: installed && active, Value: serviceState, Expected: "active"})
+
 	if !installed {
 		alarmMessage := fmt.Sprintf("[%s] - %s - Consul service is not installed", pluginName, lib.GlobalConfig.Hostname)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -62,6 +68,7 @@ func CheckConsulPorts(logger zerolog.Logger) {
 	parsed, err := url.Parse(consulURL)
 	if err != nil {
 		logger.Error().Err(err).Str("url", consulURL).Msg("Invalid consul URL")
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "URL", OK: false, Value: err.Error()})
 		return
 	}
 
@@ -86,6 +93,12 @@ func CheckConsulPorts(logger zerolog.Logger) {
 		if open {
 			conn.Close()
 		}
+
+		portState := "open"
+		if !open {
+			portState = "closed"
+		}
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: portCheck.Label + " port " + portCheck.Port, OK: open, Value: portState, Expected: "open"})
 
 		// port is closed
 		if !open {
@@ -122,6 +135,7 @@ func CheckConsulCatalog(logger zerolog.Logger) {
 
 	if err != nil {
 		logger.Error().Err(err).Msg("Failed to read consul catalog")
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "Catalog", OK: false, Value: err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Consul catalog is not readable: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -132,6 +146,7 @@ func CheckConsulCatalog(logger zerolog.Logger) {
 	var services map[string]json.RawMessage
 	if err := json.NewDecoder(response.Body).Decode(&services); err != nil {
 		logger.Error().Err(err).Msg("Failed to parse consul catalog")
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "Catalog", OK: false, Value: err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Consul catalog could not be parsed: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -146,6 +161,12 @@ func CheckConsulCatalog(logger zerolog.Logger) {
 	}
 
 	// unexpected services registered
+	catalogValue := "only expected services"
+	if len(unexpected) > 0 {
+		catalogValue = "unexpected: " + strings.Join(unexpected, ", ")
+	}
+	lib.ReportCheck(lib.Check{Section: "Consul", Name: "Catalog", OK: len(unexpected) == 0, Value: catalogValue, Expected: "consul, postgres*, patroni* only"})
+
 	if len(unexpected) > 0 {
 		logger.Warn().Strs("services", unexpected).Msg("Unexpected services in the Consul catalog")
 
@@ -180,6 +201,7 @@ func CheckConsulMembers(logger zerolog.Logger) {
 
 	if err != nil {
 		logger.Error().Err(err).Msg("Failed to read consul members")
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "Members", OK: false, Value: err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Consul members are not readable: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -193,6 +215,7 @@ func CheckConsulMembers(logger zerolog.Logger) {
 	}
 	if err := json.NewDecoder(response.Body).Decode(&members); err != nil {
 		logger.Error().Err(err).Msg("Failed to parse consul members")
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "Members", OK: false, Value: err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Consul members response could not be parsed: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -222,6 +245,7 @@ func CheckConsulMembers(logger zerolog.Logger) {
 
 	for _, member := range members {
 		status := consulNodeHealth(client, consulURL, member.Name)
+		lib.ReportCheck(lib.Check{Section: "Consul", Name: "Member " + member.Name, OK: status == "passing", Value: status, Expected: "passing"})
 		if status == "passing" {
 			continue
 		}

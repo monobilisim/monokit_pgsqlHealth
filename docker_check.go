@@ -143,9 +143,21 @@ func CheckPostgresContainers(logger zerolog.Logger, containers []pgContainer) {
 
 	var problems []string
 	for _, container := range containers {
-		if hasContainerProblem(container) {
+		problem := hasContainerProblem(container)
+		if problem {
 			problems = append(problems, "- "+describeContainer(container))
 		}
+
+		state := container.State
+		if container.Health != "" {
+			state += ", " + container.Health
+		}
+		lib.ReportCheck(lib.Check{
+			Section: "Docker Containers",
+			Name:    fmt.Sprintf("%s (%s)", container.Name, container.Image),
+			OK:      !problem,
+			Value:   state,
+		})
 	}
 
 	// container problem

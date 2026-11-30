@@ -38,6 +38,7 @@ func CheckWalGVerify(logger zerolog.Logger) {
 	// wal-verify itself failed to run
 	if err != nil {
 		logger.Error().Err(err).Msg("wal-g wal-verify failed to run")
+		lib.ReportCheck(lib.Check{Section: "WAL-G", Name: "wal-verify", OK: false, Value: err.Error(), Expected: "runs"})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - WAL-G verification could not run: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -71,6 +72,7 @@ func CheckWalGVerify(logger zerolog.Logger) {
 		issueSubject := fmt.Sprintf("%s için WAL-G %s kontrolü başarısız", lib.GlobalConfig.Hostname, check.Type)
 
 		logger.Info().Str("check", check.Type).Str("status", check.Status).Msg("WAL-G check result")
+		lib.ReportCheck(lib.Check{Section: "WAL-G", Name: "WAL " + check.Type, OK: check.Status == "OK", Value: check.Status, Expected: "OK"})
 
 		// check is not OK
 		if check.Status != "OK" {
@@ -159,6 +161,7 @@ func CheckWalGBackupAge(logger zerolog.Logger) {
 	output, err := runWalG(lib.DBConfig.PostgreSQL.WalG.RunAsUser, "backup-list", "--json")
 	if err != nil {
 		logger.Error().Err(err).Msg("wal-g backup-list failed to run")
+		lib.ReportCheck(lib.Check{Section: "WAL-G", Name: "Newest backup", OK: false, Value: "backup-list failed: " + err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - WAL-G backup list could not be read: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -168,6 +171,7 @@ func CheckWalGBackupAge(logger zerolog.Logger) {
 	var backups []walgBackup
 	if err := json.Unmarshal([]byte(output), &backups); err != nil {
 		logger.Error().Err(err).Msg("Failed to parse wal-g backup-list output")
+		lib.ReportCheck(lib.Check{Section: "WAL-G", Name: "Newest backup", OK: false, Value: "backup-list unparsable: " + err.Error()})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - WAL-G backup list could not be parsed: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -175,6 +179,7 @@ func CheckWalGBackupAge(logger zerolog.Logger) {
 	}
 
 	if len(backups) == 0 {
+		lib.ReportCheck(lib.Check{Section: "WAL-G", Name: "Newest backup", OK: false, Value: "no backups"})
 		alarmMessage := fmt.Sprintf("[%s] - %s - WAL-G has no backups at all", pluginName, lib.GlobalConfig.Hostname)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
 		return
@@ -189,6 +194,13 @@ func CheckWalGBackupAge(logger zerolog.Logger) {
 
 	age := time.Since(newest.Time)
 	logger.Info().Str("backup", newest.BackupName).Dur("age", age).Msg("Newest WAL-G backup")
+	lib.ReportCheck(lib.Check{
+		Section:  "WAL-G",
+		Name:     "Newest backup",
+		OK:       age <= backupMaxAge,
+		Value:    fmt.Sprintf("%s, %dh old", newest.BackupName, int(age.Hours())),
+		Expected: fmt.Sprintf("≤ %dh old", int(backupMaxAge.Hours())),
+	})
 
 	// newest backup is too old
 	if age > backupMaxAge {

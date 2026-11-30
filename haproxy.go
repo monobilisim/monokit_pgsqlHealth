@@ -28,6 +28,12 @@ func CheckHAProxyService(logger zerolog.Logger) {
 	activeOut, _ := exec.Command("systemctl", "is-active", "haproxy.service").Output()
 	active := strings.TrimSpace(string(activeOut)) == "active"
 
+	serviceState := strings.TrimSpace(string(activeOut))
+	if !installed {
+		serviceState = "not installed"
+	}
+	lib.ReportCheck(lib.Check{Section: "HAProxy", Name: "haproxy.service", OK: installed && active, Value: serviceState, Expected: "active"})
+
 	if !installed {
 		alarmMessage := fmt.Sprintf("[%s] - %s - HAProxy service is not installed", pluginName, lib.GlobalConfig.Hostname)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
@@ -61,11 +67,14 @@ func CheckHAProxyConfig(logger zerolog.Logger) {
 
 	if err != nil {
 		logger.Error().Err(err).Str("path", haproxyConfigPath()).Msg("Failed to parse HAProxy bind ports")
+		lib.ReportCheck(lib.Check{Section: "HAProxy", Name: "Config", OK: false, Value: err.Error(), Expected: "bind ports readable"})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - HAProxy bind ports could not be read: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
 		return
 	}
+
+	lib.ReportCheck(lib.Check{Section: "HAProxy", Name: "Config", OK: true, Value: haproxyConfigPath(), Expected: "bind ports readable"})
 
 	lastAlarm, err := lib.GetLastZulipAlarm(pluginName, moduleName)
 	if err != nil {
@@ -96,10 +105,12 @@ func CheckHAProxyPorts(logger zerolog.Logger) {
 		conn, err := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", port), 2*time.Second)
 		if err != nil {
 			logger.Warn().Int("port", port).Msg("HAProxy bind port is not accessible")
+			lib.ReportCheck(lib.Check{Section: "HAProxy", Name: fmt.Sprintf("Port %d", port), OK: false, Value: "closed", Expected: "open"})
 			closedPorts = append(closedPorts, strconv.Itoa(port))
 			continue
 		}
 		conn.Close()
+		lib.ReportCheck(lib.Check{Section: "HAProxy", Name: fmt.Sprintf("Port %d", port), OK: true, Value: "open", Expected: "open"})
 	}
 
 	// one or more ports are not accessible

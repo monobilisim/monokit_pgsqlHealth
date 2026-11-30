@@ -30,6 +30,7 @@ func CheckPMM(logger zerolog.Logger) {
 	activeState := strings.TrimSpace(string(out))
 
 	isActive := activeState == "active"
+	lib.ReportCheck(lib.Check{Section: "PMM", Name: pmmServiceName, OK: isActive, Value: activeState, Expected: "active"})
 
 	logger.Debug().Msgf("pmm-agent active state: %s", activeState)
 

@@ -53,14 +53,18 @@ func main() {
 	Connection, err = CheckUp(logger, containers)
 	if err != nil {
 		logger.Error().Err(err).Msg("Failed to establish PostgreSQL connection. Exiting plugin.")
+		lib.ReportCheck(lib.Check{Section: "PostgreSQL Access", Name: "Connection", OK: false, Value: err.Error(), Expected: "connected"})
 		Connection = nil
 		return
 	}
 
 	if Connection == nil {
 		logger.Error().Msg("PostgreSQL connection is not established. Exiting plugin.")
+		lib.ReportCheck(lib.Check{Section: "PostgreSQL Access", Name: "Connection", OK: false, Value: "not established", Expected: "connected"})
 		return
 	}
+
+	lib.ReportCheck(lib.Check{Section: "PostgreSQL Access", Name: "Connection", OK: true, Value: "connected", Expected: "connected"})
 
 	LogUptime(logger)
 

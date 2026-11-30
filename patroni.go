@@ -33,11 +33,14 @@ func CheckPatroniConfig(logger zerolog.Logger) {
 
 	if err != nil {
 		logger.Error().Err(err).Str("path", patroniConfigPath()).Msg("Failed to read Patroni configuration")
+		lib.ReportCheck(lib.Check{Section: "Patroni", Name: "Config", OK: false, Value: err.Error(), Expected: "readable"})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Patroni config could not be read: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
 		return
 	}
+
+	lib.ReportCheck(lib.Check{Section: "Patroni", Name: "Config", OK: true, Value: patroniConfigPath(), Expected: "readable"})
 
 	lastAlarm, err := lib.GetLastZulipAlarm(pluginName, moduleName)
 	if err != nil {
@@ -57,6 +60,7 @@ func CheckPatroniService(logger zerolog.Logger) {
 
 	serviceOut, _ := exec.Command("systemctl", "is-active", "patroni.service").Output()
 	serviceActive := strings.TrimSpace(string(serviceOut)) == "active"
+	lib.ReportCheck(lib.Check{Section: "Patroni", Name: "patroni.service", OK: serviceActive, Value: strings.TrimSpace(string(serviceOut)), Expected: "active"})
 
 	if !serviceActive {
 		alarmMessage := fmt.Sprintf("[%s] - %s - Patroni service is not running", pluginName, lib.GlobalConfig.Hostname)
@@ -92,11 +96,14 @@ func CheckPatroniAPI(logger zerolog.Logger) {
 
 	if err != nil {
 		logger.Error().Err(err).Msg("Failed to fetch Patroni cluster state")
+		lib.ReportCheck(lib.Check{Section: "Patroni", Name: "REST API", OK: false, Value: err.Error(), Expected: "reachable"})
 
 		alarmMessage := fmt.Sprintf("[%s] - %s - Patroni REST API is not reachable: %v", pluginName, lib.GlobalConfig.Hostname, err)
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, down)
 		return
 	}
+
+	lib.ReportCheck(lib.Check{Section: "Patroni", Name: "REST API", OK: true, Value: "reachable", Expected: "reachable"})
 
 	lastAlarm, err := lib.GetLastZulipAlarm(pluginName, moduleName)
 	if err != nil {
@@ -139,6 +146,7 @@ func CheckPatroniRoleChanges(logger zerolog.Logger) {
 		alarmMessage := fmt.Sprintf("[%s] - %s - Patroni role of %s changed: %s -> %s",
 			pluginName, lib.GlobalConfig.Hostname, member.Name, oldRole, member.Role)
 		logger.Info().Msg(alarmMessage)
+		lib.ReportCheck(lib.Check{Section: "Patroni", Name: "Role of " + member.Name, OK: true, Value: oldRole + " → " + member.Role})
 		lib.SendZulipAlarm(alarmMessage, pluginName, moduleName, up)
 
 		isLeaderRole := member.Role == "leader" || member.Role == "master"
@@ -158,6 +166,11 @@ func CheckPatroniRoleChanges(logger zerolog.Logger) {
 		logger.Info().Str("hook", hook).Msg("This node became the Patroni leader, running leader-switch hook")
 
 		err := exec.Command("sh", "-c", hook).Run()
+		hookResult := "ran successfully"
+		if err != nil {
+			hookResult = err.Error()
+		}
+		lib.ReportCheck(lib.Check{Section: "Patroni", Name: "Leader-switch hook", OK: err == nil, Value: hookResult})
 
 		if err != nil {
 			alarmMessage := fmt.Sprintf("[%s] - %s - Patroni leader-switch hook failed: %v", pluginName, lib.GlobalConfig.Hostname, err)
@@ -184,6 +197,14 @@ func CheckPatroniMemberStates(logger zerolog.Logger) {
 	unhealthyMembers := []patroniMember{}
 
 	for _, member := range cluster.Members {
+		lib.ReportCheck(lib.Check{
+			Section:  "Patroni",
+			Name:     "Member " + member.Name,
+			OK:       member.State == "running" || member.State == "streaming",
+			Value:    member.Role + ", " + member.State,
+			Expected: "running or streaming",
+		})
+
 		if member.State == "running" || member.State == "streaming" {
 			continue
 		}
@@ -266,6 +287,7 @@ func CheckPatroniClusterSize(logger zerolog.Logger) {
 	table := lib.CreateMarkdownTable(tableHeaders, tableValues)
 
 	sizeText := fmt.Sprintf("%d/%d", runningCount, expectedTotal)
+	lib.ReportCheck(lib.Check{Section: "Patroni", Name: "Cluster size", OK: healthy, Value: sizeText + " running", Expected: "more than 1 running"})
 
 	// cluster is degraded
 	if !healthy {
